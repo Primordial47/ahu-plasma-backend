@@ -1,0 +1,107 @@
+services:
+  # Main signal backend (port 6900)
+  signal-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ahu-signal-backend:latest
+    container_name: ahu-signal-backend
+    command: python -m uvicorn main:app --host 0.0.0.0 --port 6900
+    ports:
+      - "6900:6900"
+      - "6901:6901"
+      - "6902:6902"
+      - "6907:6907"
+      - "6908:6908"
+      - "6911:6911"
+    volumes:
+      # Code (live-reload from host)
+      - ./main.py:/app/main.py
+      - ./corpus.py:/app/corpus.py
+      - ./corpus_outcome_resolver.py:/app/corpus_outcome_resolver.py
+      - ./futures_outcome_resolver.py:/app/futures_outcome_resolver.py
+      - ./x402_service.py:/app/x402_service.py
+      - ./hlp_sentiment_client.py:/app/hlp_sentiment_client.py
+      - ./hlp_history.db:/app/hlp_history.db
+
+      # Data directories
+      - ./data:/app/data
+      - ./hip3_oracle_updates:/app/data/hip3_oracle_updates
+      - ./node_fills:/app/data/node_fills
+      - ./evm_block_and_receipts:/app/data/evm_block_and_receipts
+      - ./periodic_abci_states:/app/data/periodic_abci_states
+
+      # Models, logs, ledgers
+      - ./models:/app/models
+      - ./logs:/app/logs
+      - ./signal_archive:/app/signal_archive
+
+    env_file:
+      - .env
+
+    environment:
+      - PYTHONPATH=/app
+      - DATA_PATH=/app/data
+      - MODEL_PATH=/app/models
+      - LOG_PATH=/app/logs
+
+      # Signal services
+      - WEBHOOK_SECRET=ahu_wealth47_2026
+      - CONTEXT_INDEX_URL=http://localhost:6901
+      - SIGNAL_INTEL_URL=http://localhost:6907
+      - FEATURE_SERVICE_URL=http://localhost:6908
+      - EXECUTE_AGENT_URL=http://localhost:6902/execute
+      - AUTO_EXECUTE=false
+
+      # Executor config
+      - HYPERLIQUID_PRIVATE_KEY=${HYPERLIQUID_PRIVATE_KEY:-}
+      - AGENT_DRY_RUN=true
+      - AGENT_TESTNET=false
+      - DYDX_V4_MNEMONIC=${DYDX_V4_MNEMONIC:-}
+
+      # Database
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=postgresql://user:password@postgres:5432/ahu_trading
+
+    depends_on:
+      - redis
+      - postgres
+
+    networks:
+      - ahu-network
+
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: ahu-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - ahu-network
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: ahu-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=ahu_trading
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - ahu-network
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  postgres_data:
+
+networks:
+  ahu-network:
+    driver: bridge
