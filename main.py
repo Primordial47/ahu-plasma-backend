@@ -25,8 +25,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.openapi.utils import get_openapi
 
-from corpus import resolve_outcome as corpus_resolve_outcome
-from corpus_outcome_resolver import CorpusOutcomeResolver, attach_auto_resolved_outcome
+# from corpus import resolve_outcome as corpus_resolve_outcome
+# from corpus_outcome_resolver import CorpusOutcomeResolver, attach_auto_resolved_outcome
 
 # ── Config ────────────────────────────────────────────────────────────────────
 WEBHOOK_SECRET      = os.getenv("WEBHOOK_SECRET", "ahu_wealth47_2026")
