@@ -6,6 +6,9 @@ from fastapi import FastAPI, Query, HTTPException
 from pydantic import BaseModel
 from typing import Optional, List
 import os
+import sqlite3
+import statistics
+from datetime import datetime, timedelta
 
 from x402.http.middleware.fastapi import payment_middleware
 from x402.http import HTTPFacilitatorClient, FacilitatorConfig, PaymentOption
@@ -205,6 +208,57 @@ async def service_info():
     }
 
 
+
+async def get_hlp_sentiment():
+    db_path = "/app/hlp_history.db"
+    try:
+        conn = sqlite3.connect(db_path)
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("""
+            SELECT ts_ms, net_delta_usd
+            FROM hlp_positions
+            ORDER BY ts_ms DESC LIMIT 1
+        """).fetchone()
+        conn.close()
+
+        if not row:
+            return {"zScore": None, "signal": "neutral"}
+
+        # Compute rolling stats from last 60 days
+        cutoff = int((datetime.now() - timedelta(days=60)).timestamp() * 1000)
+        conn = sqlite3.connect(db_path)
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("""
+            SELECT MAX(ts_ms) as ts, net_delta_usd
+            FROM hlp_positions
+            WHERE ts_ms >= ?
+            GROUP BY ts_ms
+            ORDER BY ts
+        """, (cutoff,)).fetchall()
+        conn.close()
+
+        values = [r["net_delta_usd"] for r in rows]
+        if len(values) < 14:
+            return {"zScore": None, "signal": "neutral"}
+
+        mean = statistics.mean(values)
+        stdev = statistics.stdev(values) if len(values) > 1 else 0
+        if stdev == 0:
+            return {"zScore": 0.0, "signal": "neutral"}
+
+        z = (row["net_delta_usd"] - mean) / stdev
+        z = round(z, 2)
+        signal = "neutral"
+        if z >= 2.5:
+            signal = "retail_short_extreme"
+        elif z <= -2.5:
+            signal = "retail_long_extreme"
+
+        return {"zScore": z, "signal": signal}
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"HLP data unavailable: {e}")
+
+
 def register_x402_routes(app: FastAPI):
     app.add_api_route(
         "/.well-known/x402", x402_well_known, methods=["GET"],
@@ -214,6 +268,11 @@ def register_x402_routes(app: FastAPI):
     app.add_api_route(
         "/api/v1/info", service_info, methods=["GET"],
         tags=["Info"], summary="Service info — free",
+        include_in_schema=True, openapi_extra={"security": []},
+    )
+    app.add_api_route(
+        "/api/v1/hlp/sentiment", get_hlp_sentiment, methods=["GET"],
+        tags=["HLP"], summary="HLP vault sentiment z-score — free",
         include_in_schema=True, openapi_extra={"security": []},
     )
     app.add_api_route(

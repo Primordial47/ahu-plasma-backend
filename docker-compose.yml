@@ -58,6 +58,7 @@ services:
       - AGENT_DRY_RUN=true
       - AGENT_TESTNET=false
       - DYDX_V4_MNEMONIC=${DYDX_V4_MNEMONIC:-}
+      - FRED_API_KEY=${FRED_API_KEY:-}
 
       # Database
       - REDIS_URL=redis://redis:6379
